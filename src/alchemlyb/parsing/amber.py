@@ -337,59 +337,35 @@ def extract_dHdl(outfile, T):
         the constants used by the corresponding MD engine.
 
     """
-    beta = 1/(k_b * T)
-
     file_datum = file_validation(outfile)
-    if not file_validation(outfile):
+    if not file_datum:
         return None
-    finished = False
-    comps = []
+    
     with SectionParser(outfile) as secp:
         line = secp.skip_lines(5)
-        nensec = 0
-        nenav = 0
-        old_nstep = -1
-        old_comp_nstep = -1
-        high_E_cnt = 0
-        in_comps = False
+        
         for line in secp:
-            if 'DV/DL, AVERAGES OVER' in line:
-                in_comps = True
-            if line.startswith(' NSTEP'):
-                if in_comps:
-                    # CHECK the result
-                    result = secp.extract_section('^ NSTEP', '^ ---',
-                                                  ['NSTEP'] + DVDL_COMPS,
-                                                  extra=line)
-                    if result[0] != old_comp_nstep and not any_none(result):
-                        comps.append([float(E) for E in result[1:]])
-                        nenav += 1
-                        old_comp_nstep = result[0]
-                    in_comps = False
-                else:
-                    nstep, dvdl = secp.extract_section('^ NSTEP', '^ ---',
-                                                       ['NSTEP', 'DV/DL'],
-                                                       extra=line)
-                    if nstep != old_nstep and dvdl is not None \
-                            and nstep is not None:
-                        file_datum.gradients.append(dvdl)
-                        nensec += 1
-                        old_nstep = nstep
-            if line == '   5.  TIMINGS\n':
-                finished = True
-                break
-    if not finished:  # pragma: no cover
-        logger.warning('  WARNING: prematurely terminated run')
-    if not nensec:  # pragma: no cover
-        logger.warning('WARNING: File %s does not contain any DV/DL data',
-                        outfile)
-    logger.info('%i data points, %i DV/DL averages', nensec, nenav)
-    # at this step we get info stored in the FEData object for a given amber out file
-    file_datum.component_gradients.extend(comps)
-    # convert file_datum to the pandas format to make it identical to alchemlyb output format
+            if 'DV/DL' in line or 'dV/dlambda' in line:
+                # Look for TI gradient data
+                # Extract the total dV/dl value
+                match = re.search(r'DV/DL.*?=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)', line)
+                if not match:
+                    # Try alternative format
+                    match = re.search(r'dV/dlambda.*?=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)', line)
+                
+                if match:
+                    dhdl_value = float(match.group(1))
+                    file_datum.gradients.append(dhdl_value)
+    
+    if not file_datum.gradients:
+        logger.warning('No TI gradients found in file %s', outfile)
+        return None
+    
+    # Convert to pandas format using the existing conversion function
     df = convert_to_pandas(file_datum)
-    df['dHdl'] *= beta
-    return df
+    
+    # Return as Series with proper indexing
+    return df['dHdl']
 
 
 def _process_mbar_lambdas(secp):
