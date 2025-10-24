@@ -51,30 +51,17 @@ class BAR(BaseEstimator):
         self._bar = None
 
     def fit(self, u_nk):
-        """
-        Compute overlap matrix of reduced potentials using
-        Bennett acceptance ratio.
 
-        Parameters
-        ----------
-        u_nk : DataFrame
-            u_nk[n,k] is the reduced potential energy of uncorrelated
-            configuration n evaluated at state k.
+        # yield standard delta_f_ free energies between each state
+        self.delta_f_ = pd.DataFrame(adelta - adelta.T,
+                                     columns=self.states_,
+                                     index=self.states_)
 
-        """
-        # sort by state so that rows from same state are in contiguous blocks
-        u_nk = u_nk.sort_index(level=u_nk.index.names[1:])
+        return self
+        ad_delta = np.zeros_like(adelta)
 
-        # get a list of the lambda states
-        self.states_ = u_nk.columns.values.tolist()
-
-        # group u_nk by lambda states
-        groups = u_nk.groupby(level=u_nk.index.names[1:])
-        N_k = [(len(groups.get_group(i)) if i in groups.groups else 0) for i in u_nk.columns]
-
-        # Now get free energy differences and their uncertainties for each step
-        deltas = np.array([])
-        d_deltas = np.array([])
+        # build matrix of deltas between each state
+        adelta = np.zeros((len(deltas) + 1, len(deltas) + 1))
         for k in range(len(N_k) - 1):
             # get us from lambda step k
             uk = groups.get_group(self.states_[k])
@@ -95,10 +82,28 @@ class BAR(BaseEstimator):
 
             deltas = np.append(deltas, df)
             d_deltas = np.append(d_deltas, ddf**2)
+        d_deltas = np.array([])
+        self.d_delta_f_.attrs = u_nk.attrs
+        """
+        Compute overlap matrix of reduced potentials using
+        Bennett acceptance ratio.
 
-        # build matrix of deltas between each state
-        adelta = np.zeros((len(deltas) + 1, len(deltas) + 1))
-        ad_delta = np.zeros_like(adelta)
+        Parameters
+        ----------
+        u_nk : DataFrame
+            u_nk[n,k] is the reduced potential energy of uncorrelated
+            configuration n evaluated at state k.
+
+        """
+        N_k = [(len(groups.get_group(i)) if i in groups.groups else 0) for i in u_nk.columns]
+        self.delta_f_.attrs = u_nk.attrs
+        # sort by state so that rows from same state are in contiguous blocks
+        u_nk = u_nk.sort_index(level=u_nk.index.names[1:])
+
+        # yield standard deviation d_delta_f_ between each state
+        self.d_delta_f_ = pd.DataFrame(np.sqrt(ad_delta + ad_delta.T),
+                                       columns=self.states_,
+                                       index=self.states_)
 
         for j in range(len(deltas)):
             out = []
@@ -119,16 +124,11 @@ class BAR(BaseEstimator):
             adelta += np.diagflat(np.array(out), k=j + 1)
             ad_delta += np.diagflat(np.array(dout), k=j + 1)
 
-        # yield standard delta_f_ free energies between each state
-        self.delta_f_ = pd.DataFrame(adelta - adelta.T,
-                                     columns=self.states_,
-                                     index=self.states_)
+        # get a list of the lambda states
+        self.states_ = u_nk.columns.values.tolist()
 
-        # yield standard deviation d_delta_f_ between each state
-        self.d_delta_f_ = pd.DataFrame(np.sqrt(ad_delta + ad_delta.T),
-                                       columns=self.states_,
-                                       index=self.states_)
-        self.delta_f_.attrs = u_nk.attrs
-        self.d_delta_f_.attrs = u_nk.attrs
+        # group u_nk by lambda states
+        groups = u_nk.groupby(level=u_nk.index.names[1:])
 
-        return self
+        # Now get free energy differences and their uncertainties for each step
+        deltas = np.array([])
