@@ -284,10 +284,6 @@ def _extract_legend(xvg):
 
     """
     state_legend = {}
-    with anyopen(xvg, 'r') as f:
-        for line in f:
-            if ('legend' in line) and ('lambda' in line):
-                state_legend[line.split()[4]] = float(line.split()[6].strip('"'))
 
     return state_legend
 
